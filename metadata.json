@@ -1,0 +1,6 @@
+{
+  "name": "Despensa Clara",
+  "description": "Controle de compras de supermercado no Brasil com lista inteligente, importação de NFC-e (foto, QR Code e XML), variação de preços normalizada e cofre local criptografado.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
