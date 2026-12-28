@@ -57,6 +57,28 @@ export interface Product {
   aliases: string[];
   defaultPackSize: number;
   defaultInputUnit: InputUnit;
+  barcode?: string;
+  favorite?: boolean;
+}
+
+export interface ActiveCartItem {
+  id: string;
+  productId?: string;
+  barcode?: string;
+  name: string;
+  category: CategoryId;
+  quantity: number;
+  packSize: number;
+  unit: InputUnit;
+  unitPricePaid: number; // price per entered quantity (e.g. R$ per pack/un or per kg)
+  createdAt: string;
+}
+
+export interface ActiveCart {
+  storeName: string;
+  budget?: number;
+  startedAt: string;
+  items: ActiveCartItem[];
 }
 
 export interface ShoppingListItem {
@@ -85,7 +107,7 @@ export interface PurchaseItem {
   baseUnit: BaseUnit;
 }
 
-export type PurchaseSource = 'manual' | 'nfce_photo' | 'nfce_qr' | 'nfce_xml' | 'list';
+export type PurchaseSource = 'manual' | 'nfce_photo' | 'nfce_qr' | 'nfce_xml' | 'list' | 'live_cart';
 
 export interface Purchase {
   id: string;
@@ -108,6 +130,7 @@ export interface AppData {
   products: Product[];
   shoppingList: ShoppingListItem[];
   purchases: Purchase[];
+  activeCart?: ActiveCart;
   monthlyBudget?: number;
   updatedAt: string;
 }

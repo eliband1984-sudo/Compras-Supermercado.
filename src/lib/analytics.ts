@@ -469,3 +469,139 @@ export function getBestStoreOpportunities(data: AppData): Array<{
   }
   return opps.sort((a, b) => b.savingsPct - a.savingsPct);
 }
+
+export interface FrequentItemStats {
+  product: Product;
+  purchaseCount: number;
+  lastDate: string | null;
+  daysSinceLast: number | null;
+  avgIntervalDays: number | null;
+  isDueSoon: boolean;
+  lastPrice: number | null;
+  lastStoreName: string | null;
+  bestPrice: number | null;
+  bestStoreName: string | null;
+}
+
+export function getFrequentItems(data: AppData): FrequentItemStats[] {
+  const storeMap = new Map(data.stores.map((s) => [s.id, s.name]));
+  const historyMap = new Map<
+    string,
+    Array<{ date: string; price: number; storeName: string }>
+  >();
+
+  for (const purchase of data.purchases) {
+    const storeName = storeMap.get(purchase.storeId) || 'Mercado';
+    for (const item of purchase.items) {
+      const arr = historyMap.get(item.productId) || [];
+      arr.push({
+        date: purchase.date,
+        price: item.normalizedUnitPrice,
+        storeName,
+      });
+      historyMap.set(item.productId, arr);
+    }
+  }
+
+  const now = Date.now();
+  const msPerDay = 86_400_000;
+
+  const stats: FrequentItemStats[] = data.products.map((product) => {
+    const records = (historyMap.get(product.id) || []).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+    const uniqueDates = Array.from(new Set(records.map((r) => r.date))).sort();
+    const purchaseCount = uniqueDates.length;
+
+    let avgIntervalDays: number | null = null;
+    if (uniqueDates.length >= 2) {
+      let totalDays = 0;
+      for (let i = 1; i < uniqueDates.length; i++) {
+        const diff =
+          (new Date(uniqueDates[i]).getTime() -
+            new Date(uniqueDates[i - 1]).getTime()) /
+          msPerDay;
+        totalDays += Math.max(1, diff);
+      }
+      avgIntervalDays = Math.round(totalDays / (uniqueDates.length - 1));
+    }
+
+    const last = records.length > 0 ? records[records.length - 1] : null;
+    const daysSinceLast = last
+      ? Math.max(0, Math.floor((now - new Date(last.date).getTime()) / msPerDay))
+      : null;
+
+    const isDueSoon =
+      avgIntervalDays !== null &&
+      daysSinceLast !== null &&
+      daysSinceLast >= Math.max(5, Math.round(avgIntervalDays * 0.75));
+
+    let best: { price: number; storeName: string } | null = null;
+    for (const r of records) {
+      if (r.price > 0 && (!best || r.price < best.price)) {
+        best = { price: r.price, storeName: r.storeName };
+      }
+    }
+
+    return {
+      product,
+      purchaseCount,
+      lastDate: last?.date || null,
+      daysSinceLast,
+      avgIntervalDays,
+      isDueSoon,
+      lastPrice: last ? round(last.price, 2) : null,
+      lastStoreName: last?.storeName || null,
+      bestPrice: best ? round(best.price, 2) : null,
+      bestStoreName: best?.storeName || null,
+    };
+  });
+
+  return stats.sort((a, b) => {
+    if (Boolean(a.product.favorite) !== Boolean(b.product.favorite)) {
+      return a.product.favorite ? -1 : 1;
+    }
+    if (a.isDueSoon !== b.isDueSoon) return a.isDueSoon ? -1 : 1;
+    if (b.purchaseCount !== a.purchaseCount) return b.purchaseCount - a.purchaseCount;
+    return a.product.canonicalName.localeCompare(b.product.canonicalName);
+  });
+}
+
+export interface ProductPricePoint {
+  date: string;
+  label: string;
+  price: number;
+  storeName: string;
+  storeId: string;
+  rawDescription: string;
+  normalizedQty: number;
+  baseUnit: BaseUnit;
+}
+
+export function getProductPriceHistory(
+  data: AppData,
+  productId: string,
+): ProductPricePoint[] {
+  const storeMap = new Map(data.stores.map((s) => [s.id, s.name]));
+  const points: ProductPricePoint[] = [];
+
+  for (const purchase of data.purchases) {
+    for (const item of purchase.items) {
+      if (item.productId !== productId || item.normalizedUnitPrice <= 0) continue;
+      const [, m, d] = purchase.date.split('-');
+      points.push({
+        date: purchase.date,
+        label: `${d}/${m}`,
+        price: round(item.normalizedUnitPrice, 2),
+        storeName: storeMap.get(purchase.storeId) || 'Mercado',
+        storeId: purchase.storeId,
+        rawDescription: item.rawDescription,
+        normalizedQty: item.normalizedQty,
+        baseUnit: item.baseUnit,
+      });
+    }
+  }
+
+  return points.sort((a, b) => a.date.localeCompare(b.date));
+}
+

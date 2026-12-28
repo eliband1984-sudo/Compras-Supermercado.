@@ -36,19 +36,19 @@ export function createSeedData(): AppData {
   ];
 
   const products: Product[] = [
-    { id: 'pr_arroz', canonicalName: 'Arroz Branco Tipo 1', category: 'mercearia', baseUnit: 'kg', aliases: ['ARR T1 5KG', 'ARROZ CAMIL 5KG'], defaultPackSize: 5, defaultInputUnit: 'kg' },
-    { id: 'pr_feijao', canonicalName: 'Feijão Carioca', category: 'mercearia', baseUnit: 'kg', aliases: ['FEIJ CAR 1KG', 'FEIJAO CAMIL'], defaultPackSize: 1, defaultInputUnit: 'kg' },
-    { id: 'pr_cafe', canonicalName: 'Café Torrado e Moído', category: 'mercearia', baseUnit: 'kg', aliases: ['CAFE PILAO 500G', 'CAFE MELITTA 500G'], defaultPackSize: 500, defaultInputUnit: 'g' },
-    { id: 'pr_azeite', canonicalName: 'Azeite Extra Virgem', category: 'mercearia', baseUnit: 'L', aliases: ['AZEITE EXT VIRG 500ML'], defaultPackSize: 500, defaultInputUnit: 'ml' },
-    { id: 'pr_leite', canonicalName: 'Leite Integral UHT', category: 'laticinios', baseUnit: 'L', aliases: ['LT INT PIRAC 1L', 'LEITE ITALAC 1L'], defaultPackSize: 1, defaultInputUnit: 'L' },
-    { id: 'pr_manteiga', canonicalName: 'Manteiga com Sal', category: 'laticinios', baseUnit: 'kg', aliases: ['MANTEIGA AVIACAO 200G'], defaultPackSize: 200, defaultInputUnit: 'g' },
-    { id: 'pr_frango', canonicalName: 'Filé de Peito de Frango', category: 'acougue', baseUnit: 'kg', aliases: ['FILE PEITO FGO KG'], defaultPackSize: 1, defaultInputUnit: 'kg' },
+    { id: 'pr_arroz', canonicalName: 'Arroz Branco Tipo 1', category: 'mercearia', baseUnit: 'kg', aliases: ['ARR T1 5KG', 'ARROZ CAMIL 5KG'], defaultPackSize: 5, defaultInputUnit: 'kg', barcode: '7896006711118', favorite: true },
+    { id: 'pr_feijao', canonicalName: 'Feijão Carioca', category: 'mercearia', baseUnit: 'kg', aliases: ['FEIJ CAR 1KG', 'FEIJAO CAMIL'], defaultPackSize: 1, defaultInputUnit: 'kg', barcode: '7896006744116', favorite: true },
+    { id: 'pr_cafe', canonicalName: 'Café Torrado e Moído', category: 'mercearia', baseUnit: 'kg', aliases: ['CAFE PILAO 500G', 'CAFE MELITTA 500G'], defaultPackSize: 500, defaultInputUnit: 'g', barcode: '7896089011341', favorite: true },
+    { id: 'pr_azeite', canonicalName: 'Azeite Extra Virgem', category: 'mercearia', baseUnit: 'L', aliases: ['AZEITE EXT VIRG 500ML'], defaultPackSize: 500, defaultInputUnit: 'ml', barcode: '5601014002016' },
+    { id: 'pr_leite', canonicalName: 'Leite Integral UHT', category: 'laticinios', baseUnit: 'L', aliases: ['LT INT PIRAC 1L', 'LEITE ITALAC 1L'], defaultPackSize: 1, defaultInputUnit: 'L', barcode: '7898215152019', favorite: true },
+    { id: 'pr_manteiga', canonicalName: 'Manteiga com Sal', category: 'laticinios', baseUnit: 'kg', aliases: ['MANTEIGA AVIACAO 200G'], defaultPackSize: 200, defaultInputUnit: 'g', barcode: '7896051110118' },
+    { id: 'pr_frango', canonicalName: 'Filé de Peito de Frango', category: 'acougue', baseUnit: 'kg', aliases: ['FILE PEITO FGO KG'], defaultPackSize: 1, defaultInputUnit: 'kg', barcode: '7891515982012' },
     { id: 'pr_patinho', canonicalName: 'Patinho Bovino Moído', category: 'acougue', baseUnit: 'kg', aliases: ['PATINHO MOIDO KG'], defaultPackSize: 1, defaultInputUnit: 'kg' },
-    { id: 'pr_ovos', canonicalName: 'Ovos Brancos Grandes', category: 'acougue', baseUnit: 'un', aliases: ['OVO BCO DZ', 'OVOS 20UN'], defaultPackSize: 1, defaultInputUnit: 'dz' },
+    { id: 'pr_ovos', canonicalName: 'Ovos Brancos Grandes', category: 'acougue', baseUnit: 'un', aliases: ['OVO BCO DZ', 'OVOS 20UN'], defaultPackSize: 1, defaultInputUnit: 'dz', barcode: '7898912345017' },
     { id: 'pr_tomate', canonicalName: 'Tomate Italiano', category: 'hortifruti', baseUnit: 'kg', aliases: ['TOMATE ITAL KG'], defaultPackSize: 1, defaultInputUnit: 'kg' },
     { id: 'pr_banana', canonicalName: 'Banana Prata', category: 'hortifruti', baseUnit: 'kg', aliases: ['BANANA PRATA KG'], defaultPackSize: 1, defaultInputUnit: 'kg' },
-    { id: 'pr_detergente', canonicalName: 'Detergente Líquido', category: 'limpeza', baseUnit: 'L', aliases: ['DETERG YPE 500ML'], defaultPackSize: 500, defaultInputUnit: 'ml' },
-    { id: 'pr_sabao', canonicalName: 'Sabão em Pó', category: 'limpeza', baseUnit: 'kg', aliases: ['SABAO OMO 1,6KG'], defaultPackSize: 1.6, defaultInputUnit: 'kg' },
+    { id: 'pr_detergente', canonicalName: 'Detergente Líquido', category: 'limpeza', baseUnit: 'L', aliases: ['DETERG YPE 500ML'], defaultPackSize: 500, defaultInputUnit: 'ml', barcode: '7896098900208' },
+    { id: 'pr_sabao', canonicalName: 'Sabão em Pó', category: 'limpeza', baseUnit: 'kg', aliases: ['SABAO OMO 1,6KG'], defaultPackSize: 1.6, defaultInputUnit: 'kg', barcode: '7891150064101' },
   ];
 
   const P = Object.fromEntries(products.map((p) => [p.id, p])) as Record<string, Product>;

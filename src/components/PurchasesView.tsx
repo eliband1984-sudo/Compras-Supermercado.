@@ -51,6 +51,7 @@ const SOURCE_LABELS: Record<Purchase['source'], string> = {
   nfce_qr: 'QR Code NFC-e',
   nfce_xml: 'XML NFC-e',
   list: 'Da lista',
+  live_cart: 'Compra ao vivo',
 };
 
 const INPUT_UNITS: InputUnit[] = ['kg', 'g', 'L', 'ml', 'un', 'pct', 'cx', 'dz'];

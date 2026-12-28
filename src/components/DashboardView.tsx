@@ -1,15 +1,19 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Camera, ShieldCheck } from 'lucide-react';
-import { AppData, CATEGORY_MAP } from '../types';
+import { AppData, CATEGORIES, CATEGORY_MAP } from '../types';
 import {
   formatMonthLabel,
   getBestStoreOpportunities,
@@ -22,10 +26,12 @@ import { formatBRL, formatPercent, formatSignedBRL, formatUnitPrice } from '../l
 interface DashboardViewProps {
   data: AppData;
   isEncrypted: boolean;
-  onNavigate: (tab: 'dashboard' | 'list' | 'purchases' | 'compare') => void;
+  onNavigate: (tab: 'dashboard' | 'list' | 'cart' | 'purchases' | 'compare') => void;
   onOpenImport: () => void;
   onOpenVault: () => void;
 }
+
+type ChartMode = 'total' | 'stacked' | 'trend';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   data,
@@ -34,11 +40,51 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenImport,
   onOpenVault,
 }) => {
-  const monthlySeries = useMemo(() => getMonthlySeries(data), [data]);
-  const latestMonth = monthlySeries[monthlySeries.length - 1];
-  const prevMonth = monthlySeries.length >= 2 ? monthlySeries[monthlySeries.length - 2] : undefined;
+  const [chartMode, setChartMode] = useState<ChartMode>('total');
+  const [focusedMonth, setFocusedMonth] = useState<string | null>(null);
 
-  const itemVariations = useMemo(() => getItemVariations(data), [data]);
+  const monthlySeries = useMemo(() => getMonthlySeries(data), [data]);
+  const defaultLatest = monthlySeries[monthlySeries.length - 1];
+  const selectedPoint = focusedMonth
+    ? monthlySeries.find((m) => m.month === focusedMonth) ?? defaultLatest
+    : defaultLatest;
+
+  const selectedIdx = selectedPoint
+    ? monthlySeries.findIndex((m) => m.month === selectedPoint.month)
+    : -1;
+  const prevMonth = selectedIdx > 0 ? monthlySeries[selectedIdx - 1] : undefined;
+
+  const stackedChartData = useMemo(() => {
+    return monthlySeries.map((pt) => {
+      const row: Record<string, string | number> = {
+        month: pt.month,
+        label: pt.label,
+        total: pt.total,
+        purchaseCount: pt.purchaseCount,
+      };
+      for (const cat of CATEGORIES) {
+        if (pt.byCategory[cat.id]) {
+          row[cat.id] = pt.byCategory[cat.id];
+        }
+      }
+      return row;
+    });
+  }, [monthlySeries]);
+
+  const activeCategoryKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const pt of monthlySeries) {
+      for (const k of Object.keys(pt.byCategory)) {
+        if (pt.byCategory[k] > 0) keys.add(k);
+      }
+    }
+    return CATEGORIES.filter((c) => keys.has(c.id)).slice(0, 6);
+  }, [monthlySeries]);
+
+  const itemVariations = useMemo(
+    () => getItemVariations(data, selectedPoint?.month),
+    [data, selectedPoint?.month],
+  );
   const topRisers = useMemo(
     () => itemVariations.filter((r) => r.deltaPct > 0).slice(0, 5),
     [itemVariations],
@@ -48,14 +94,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [itemVariations],
   );
 
-  const categoryRows = useMemo(() => getCategoryVariations(data).slice(0, 5), [data]);
+  const categoryRows = useMemo(
+    () => getCategoryVariations(data, selectedPoint?.month).slice(0, 5),
+    [data, selectedPoint?.month],
+  );
   const opportunities = useMemo(() => getBestStoreOpportunities(data).slice(0, 5), [data]);
 
-  const monthDeltaBRL = latestMonth && prevMonth ? latestMonth.total - prevMonth.total : 0;
+  const monthDeltaBRL = selectedPoint && prevMonth ? selectedPoint.total - prevMonth.total : 0;
   const monthDeltaPct = prevMonth && prevMonth.total > 0 ? (monthDeltaBRL / prevMonth.total) * 100 : 0;
   const budget = data.monthlyBudget || 800;
-  const budgetPct = latestMonth ? Math.min(100, Math.round((latestMonth.total / budget) * 100)) : 0;
+  const budgetPct = selectedPoint ? Math.min(100, Math.round((selectedPoint.total / budget) * 100)) : 0;
   const pendingListCount = data.shoppingList.filter((i) => !i.checked).length;
+
+  const handleBarSelect = (monthKey?: string) => {
+    if (!monthKey) return;
+    setFocusedMonth((prev) => (prev === monthKey ? null : monthKey));
+  };
 
   return (
     <div className="space-y-8">
@@ -64,19 +118,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E1E6E2] p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <p className="text-xs text-[#4E5B54]">
-              {latestMonth ? `Resumo de ${formatMonthLabel(latestMonth.month)}` : 'Sem compras registradas'}
-              <span aria-hidden="true" className="mx-2">·</span>
-              {data.isDemoData ? 'Dados de demonstração' : 'Seus registros locais'}
+              {selectedPoint ? `Resumo de ${formatMonthLabel(selectedPoint.month)}` : 'Sem compras registradas'}
+              {focusedMonth && (
+                <>
+                  <span aria-hidden="true" className="mx-2">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setFocusedMonth(null)}
+                    className="text-[#16523A] font-medium underline cursor-pointer"
+                  >
+                    Voltar ao mês mais recente
+                  </button>
+                </>
+              )}
+              {!focusedMonth && (
+                <>
+                  <span aria-hidden="true" className="mx-2">·</span>
+                  {data.isDemoData ? 'Dados de demonstração' : 'Seus registros locais'}
+                </>
+              )}
             </p>
             <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-[#18211C] [text-wrap:balance]">
-              {latestMonth
-                ? `${formatBRL(latestMonth.total)} gastos no mês`
+              {selectedPoint
+                ? `${formatBRL(selectedPoint.total)} gastos em ${formatMonthLabel(selectedPoint.month)}`
                 : 'Controle suas compras e preços reais'}
             </h1>
             <p className="mt-2 text-sm text-[#4E5B54] max-w-xl leading-relaxed">
-              {latestMonth && prevMonth
-                ? `Comparado a ${formatMonthLabel(prevMonth.month)}, seus gastos variaram ${formatSignedBRL(monthDeltaBRL)} (${formatPercent(monthDeltaPct)}). Todos os preços são normalizados por kg, L ou unidade.`
-                : 'Importe uma NFC-e por foto, QR Code ou XML para acompanhar variações de preço e descobrir onde comprar mais barato.'}
+              {selectedPoint && prevMonth
+                ? `Comparado a ${formatMonthLabel(prevMonth.month)}, seus gastos variaram ${formatSignedBRL(monthDeltaBRL)} (${formatPercent(monthDeltaPct)}). Clique em qualquer barra do gráfico para explorar outros meses.`
+                : 'Importe uma NFC-e (uma ou várias fotos), use o leitor no corredor ou acompanhe variações de preço normalizadas.'}
             </p>
           </div>
 
@@ -91,10 +161,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('list')}
+              onClick={() => onNavigate('cart')}
               className="inline-flex items-center gap-2 rounded-lg border border-[#E1E6E2] bg-white px-4 py-2.5 text-sm font-medium text-[#18211C] hover:bg-[#EFF2F0] transition-colors cursor-pointer min-h-[44px] whitespace-nowrap"
             >
-              Abrir lista ({pendingListCount} pendentes)
+              Compra ao vivo
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('list')}
+              className="inline-flex items-center gap-1.5 px-2 py-2 text-xs font-medium text-[#4E5B54] hover:text-[#16523A] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Lista ({pendingListCount})
             </button>
             <button
               type="button"
@@ -102,7 +179,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="inline-flex items-center gap-1.5 px-2 py-2 text-xs font-medium text-[#4E5B54] hover:text-[#16523A] transition-colors cursor-pointer whitespace-nowrap"
             >
               <ShieldCheck className="w-4 h-4" />
-              {isEncrypted ? 'Cofre criptografado' : 'Ativar criptografia local'}
+              {isEncrypted ? 'Cofre ativo' : 'Criptografar'}
             </button>
           </div>
         </div>
@@ -162,71 +239,141 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="rounded-2xl bg-white border border-[#E1E6E2] p-5">
           <p className="text-xs text-[#4E5B54]">Compras no mês</p>
           <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#18211C]">
-            {latestMonth ? latestMonth.purchaseCount : 0}
+            {selectedPoint ? selectedPoint.purchaseCount : 0}
           </p>
           <p className="mt-2 font-mono tabular-nums text-xs text-[#4E5B54]">
-            Ticket {latestMonth && latestMonth.purchaseCount > 0 ? formatBRL(latestMonth.total / latestMonth.purchaseCount) : formatBRL(0)}
+            Ticket {selectedPoint && selectedPoint.purchaseCount > 0 ? formatBRL(selectedPoint.total / selectedPoint.purchaseCount) : formatBRL(0)}
           </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#E1E6E2] p-5">
-          <p className="text-xs text-[#4E5B54]">Mercados monitorados</p>
+          <p className="text-xs text-[#4E5B54]">Banco de frequentes</p>
           <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#18211C]">
-            {data.stores.length}
+            {data.products.length}
           </p>
           <p className="mt-2 text-xs text-[#4E5B54]">
-            {data.products.length} produtos no catálogo
+            {data.stores.length} mercados monitorados
           </p>
         </div>
       </section>
 
-      {/* Main Analytics Grid */}
+      {/* Main Interactive Analytics Grid */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Monthly Spend Chart */}
         <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E1E6E2] p-6">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-[#18211C]">Evolução de gastos mensais</h2>
-              <p className="text-xs text-[#4E5B54] mt-0.5">Total pago em todas as compras registradas</p>
+              <p className="text-xs text-[#4E5B54] mt-0.5">
+                Clique em um mês para filtrar os indicadores acima
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('purchases')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#16523A] hover:underline cursor-pointer whitespace-nowrap"
-            >
-              Ver histórico <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1 p-1 bg-[#EFF2F0] rounded-lg">
+              {([
+                ['total', 'Total'],
+                ['stacked', 'Categorias'],
+                ['trend', 'Tendência'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setChartMode(key)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap min-h-[30px] ${
+                    chartMode === key ? 'bg-white text-[#18211C] shadow-xs' : 'text-[#4E5B54]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="mt-6 h-64 w-full">
+          <div className="mt-6 h-72 w-full">
             {monthlySeries.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlySeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: '#4E5B54', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(v) => `R$ ${v}`}
-                    tick={{ fill: '#4E5B54', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={68}
-                  />
-                  <Tooltip
-                    formatter={(value: unknown) => [formatBRL(Number(value)), 'Total gasto']}
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      border: '1px solid #E1E6E2',
-                      borderRadius: '12px',
-                      fontSize: '12px',
+                {chartMode === 'total' ? (
+                  <BarChart
+                    data={monthlySeries}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                    onClick={(state) => {
+                      const idx = typeof state?.activeTooltipIndex === 'number' ? state.activeTooltipIndex : -1;
+                      if (idx >= 0 && monthlySeries[idx]) {
+                        handleBarSelect(monthlySeries[idx].month);
+                      }
                     }}
-                  />
-                  <Bar dataKey="total" fill="#16523A" radius={[8, 8, 0, 0]} maxBarSize={56} />
-                </BarChart>
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} width={68} />
+                    <Tooltip
+                      formatter={(value: unknown, _name: unknown, item: { payload?: { purchaseCount?: number } }) => [
+                        `${formatBRL(Number(value))} (${item.payload?.purchaseCount || 0} compras)`,
+                        'Total gasto',
+                      ]}
+                      contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Bar dataKey="total" radius={[8, 8, 0, 0]} maxBarSize={64} className="cursor-pointer">
+                      {monthlySeries.map((pt) => (
+                        <Cell
+                          key={pt.month}
+                          fill={selectedPoint?.month === pt.month ? '#16523A' : '#94B3A4'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                ) : chartMode === 'stacked' ? (
+                  <BarChart
+                    data={stackedChartData}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                    onClick={(state) => {
+                      const idx = typeof state?.activeTooltipIndex === 'number' ? state.activeTooltipIndex : -1;
+                      if (idx >= 0 && stackedChartData[idx]) {
+                        handleBarSelect(String(stackedChartData[idx].month));
+                      }
+                    }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} width={68} />
+                    <Tooltip
+                      formatter={(value: unknown, name: unknown) => [
+                        formatBRL(Number(value)),
+                        CATEGORY_MAP[String(name) as keyof typeof CATEGORY_MAP]?.label || String(name),
+                      ]}
+                      contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Legend
+                      formatter={(value) => CATEGORY_MAP[value as keyof typeof CATEGORY_MAP]?.label || value}
+                      wrapperStyle={{ fontSize: '11px' }}
+                    />
+                    {activeCategoryKeys.map((cat) => (
+                      <Bar key={cat.id} dataKey={cat.id} stackId="a" fill={cat.color} maxBarSize={56} className="cursor-pointer" />
+                    ))}
+                  </BarChart>
+                ) : (
+                  <AreaChart data={monthlySeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="spendGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#16523A" stopOpacity={0.25} />
+                        <stop offset="95%" stopColor="#16523A" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#4E5B54', fontSize: 12 }} axisLine={false} tickLine={false} width={68} />
+                    <Tooltip
+                      formatter={(value: unknown) => [formatBRL(Number(value)), 'Total gasto']}
+                      contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="total"
+                      stroke="#16523A"
+                      strokeWidth={2.5}
+                      fill="url(#spendGradient)"
+                      activeDot={{ r: 6, fill: '#16523A' }}
+                    />
+                  </AreaChart>
+                )}
               </ResponsiveContainer>
             ) : (
               <div className="h-full flex items-center justify-center text-sm text-[#4E5B54]">
@@ -236,18 +383,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Category breakdown */}
+        {/* Category breakdown for selected month */}
         <div className="lg:col-span-5 rounded-2xl bg-white border border-[#E1E6E2] p-6">
-          <h2 className="text-base font-semibold text-[#18211C]">Gasto por categoria</h2>
-          <p className="text-xs text-[#4E5B54] mt-0.5">
-            {latestMonth ? `Distribuição em ${formatMonthLabel(latestMonth.month)}` : 'Sem dados'}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#18211C]">Gasto por categoria</h2>
+              <p className="text-xs text-[#4E5B54] mt-0.5">
+                {selectedPoint ? `Distribuição em ${formatMonthLabel(selectedPoint.month)}` : 'Sem dados'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('purchases')}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#16523A] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Histórico <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           <div className="mt-5 space-y-4">
             {categoryRows.length > 0 ? (
               categoryRows.map((cat) => {
-                const share = latestMonth && latestMonth.total > 0
-                  ? Math.round((cat.currentSpend / latestMonth.total) * 100)
+                const share = selectedPoint && selectedPoint.total > 0
+                  ? Math.round((cat.currentSpend / selectedPoint.total) * 100)
                   : 0;
                 return (
                   <div key={cat.categoryId}>
@@ -260,7 +418,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#EFF2F0] overflow-hidden">
                       <div
-                        className="h-full rounded-full"
+                        className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${Math.max(4, share)}%`, backgroundColor: cat.color }}
                       />
                     </div>
@@ -278,12 +436,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Rising Items & Cheapest Stores */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Items that rose the most */}
         <div className="rounded-2xl bg-white border border-[#E1E6E2] p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold text-[#18211C]">Itens que mais subiram</h2>
-              <p className="text-xs text-[#4E5B54] mt-0.5">Preço médio normalizado (mês atual vs. anterior)</p>
+              <p className="text-xs text-[#4E5B54] mt-0.5">
+                {selectedPoint ? `${formatMonthLabel(selectedPoint.month)} vs. mês anterior` : 'Preço normalizado'}
+              </p>
             </div>
             <button
               type="button"
@@ -345,7 +504,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
 
-        {/* Where to buy cheaper */}
         <div className="rounded-2xl bg-white border border-[#E1E6E2] p-6">
           <div className="flex items-center justify-between gap-4">
             <div>

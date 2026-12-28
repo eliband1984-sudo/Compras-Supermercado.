@@ -5,14 +5,17 @@ import {
   ClipboardList,
   LayoutDashboard,
   Receipt,
+  ScanBarcode,
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
 import {
+  ActiveCart,
   AppData,
   CategoryId,
   InputUnit,
   ParsedNfceDraft,
+  Product,
   Purchase,
   PurchaseItem,
   ShoppingListItem,
@@ -29,6 +32,7 @@ import { computeNormalizedPrice, generateId, normalizeTextKey, unitToBase } from
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { DashboardView } from './components/DashboardView';
 import { ShoppingListView } from './components/ShoppingListView';
+import { LiveCartView } from './components/LiveCartView';
 import { PurchasesView } from './components/PurchasesView';
 import { CompareView } from './components/CompareView';
 import { ImportNfceModal } from './components/ImportNfceModal';
@@ -36,7 +40,7 @@ import { VaultSettingsModal } from './components/VaultSettingsModal';
 import { LockScreen } from './components/LockScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 
-type ActiveTab = 'dashboard' | 'list' | 'purchases' | 'compare';
+type ActiveTab = 'dashboard' | 'list' | 'cart' | 'purchases' | 'compare';
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -131,6 +135,12 @@ export default function App() {
     showToast(`${item.name} adicionado à lista.`);
   };
 
+  const handleBulkAddListItems = (items: ShoppingListItem[]) => {
+    if (!data || items.length === 0) return;
+    persist({ ...data, shoppingList: [...items, ...data.shoppingList] });
+    showToast(`${items.length} itens frequentes adicionados à lista.`);
+  };
+
   const handleToggleListItem = (id: string) => {
     if (!data) return;
     persist({
@@ -163,6 +173,42 @@ export default function App() {
     setActiveTab('purchases');
   };
 
+  // Frequent Items Database handlers
+  const handleToggleFavorite = (productId: string) => {
+    if (!data) return;
+    persist({
+      ...data,
+      products: data.products.map((p) =>
+        p.id === productId ? { ...p, favorite: !p.favorite } : p,
+      ),
+    });
+  };
+
+  const handleUpdateBarcode = (productId: string, barcode: string) => {
+    if (!data) return;
+    persist({
+      ...data,
+      products: data.products.map((p) =>
+        p.id === productId ? { ...p, barcode: barcode || undefined } : p,
+      ),
+    });
+    showToast('Código de barras salvo no banco local.');
+  };
+
+  const handleAddCatalogProduct = (product: Product) => {
+    if (!data) return;
+    persist({
+      ...data,
+      products: [product, ...data.products],
+    });
+    showToast(`${product.canonicalName} salvo no banco de frequentes.`);
+  };
+
+  const handleUpdateCart = (cart: ActiveCart | undefined) => {
+    if (!data) return;
+    persist({ ...data, activeCart: cart });
+  };
+
   const handleAddPurchase = (
     storeName: string,
     storeCnpj: string | undefined,
@@ -177,11 +223,13 @@ export default function App() {
       packSize: number;
       totalPaid: number;
       discount?: number;
+      barcode?: string;
     }>,
     notes?: string,
     accessKey?: string,
     uf?: string,
     discountTotal?: number,
+    clearCart = false,
   ) => {
     if (!data) return;
     const nextStores = [...data.stores];
@@ -207,6 +255,7 @@ export default function App() {
       const key = normalizeTextKey(it.canonicalName);
       let prod = nextProducts.find(
         (p) =>
+          (it.barcode && p.barcode && p.barcode === it.barcode) ||
           normalizeTextKey(p.canonicalName) === key ||
           p.aliases.some((a) => normalizeTextKey(a) === normalizeTextKey(it.rawDescription)),
       );
@@ -219,10 +268,16 @@ export default function App() {
           aliases: [it.rawDescription],
           defaultPackSize: it.packSize,
           defaultInputUnit: it.unit,
+          barcode: it.barcode || undefined,
         };
         nextProducts.push(prod);
-      } else if (!prod.aliases.includes(it.rawDescription)) {
-        prod.aliases = [...prod.aliases, it.rawDescription];
+      } else {
+        if (!prod.aliases.includes(it.rawDescription)) {
+          prod.aliases = [...prod.aliases, it.rawDescription];
+        }
+        if (it.barcode && !prod.barcode) {
+          prod.barcode = it.barcode;
+        }
       }
 
       const norm = computeNormalizedPrice(
@@ -278,10 +333,36 @@ export default function App() {
       products: nextProducts,
       purchases: [newPurchase, ...data.purchases],
       shoppingList: nextList,
+      activeCart: clearCart ? undefined : data.activeCart,
     });
 
     setActiveTab('purchases');
     showToast(`Compra em ${store.name} registrada com ${purchaseItems.length} itens.`);
+  };
+
+  const handleFinishCart = (cart: ActiveCart) => {
+    if (!cart.storeName.trim() || cart.items.length === 0) return;
+    handleAddPurchase(
+      cart.storeName,
+      undefined,
+      new Date().toISOString().slice(0, 10),
+      'live_cart',
+      cart.items.map((it) => ({
+        canonicalName: it.name,
+        rawDescription: it.name.toUpperCase(),
+        category: it.category,
+        quantity: it.quantity,
+        unit: it.unit,
+        packSize: it.packSize,
+        totalPaid: Math.round(it.quantity * it.unitPricePaid * 100) / 100,
+        barcode: it.barcode,
+      })),
+      'Registrada pelo modo Compra ao vivo',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
   };
 
   const handleConfirmNfceImport = (draft: ParsedNfceDraft) => {
@@ -358,9 +439,12 @@ export default function App() {
   const navItems: Array<{ key: ActiveTab; label: string }> = [
     { key: 'dashboard', label: 'Painel' },
     { key: 'list', label: 'Lista' },
+    { key: 'cart', label: 'Carrinho' },
     { key: 'purchases', label: 'Compras' },
     { key: 'compare', label: 'Comparar' },
   ];
+
+  const cartCount = data.activeCart?.items.length || 0;
 
   return (
     <div className="min-h-screen bg-[#F7F8F7] text-[#18211C] flex flex-col">
@@ -387,7 +471,7 @@ export default function App() {
                     : 'border-transparent text-[#4E5B54] hover:text-[#18211C]'
                 }`}
               >
-                {item.label}
+                {item.key === 'cart' && cartCount > 0 ? `Carrinho (${cartCount})` : item.label}
               </button>
             ))}
           </nav>
@@ -458,10 +542,23 @@ export default function App() {
           <ShoppingListView
             data={data}
             onAddItem={handleAddListItem}
+            onBulkAddItems={handleBulkAddListItems}
             onToggleItem={handleToggleListItem}
             onDeleteItem={handleDeleteListItem}
             onClearChecked={handleClearChecked}
             onConvertCheckedToPurchase={handleConvertCheckedToPurchase}
+            onToggleFavorite={handleToggleFavorite}
+            onUpdateBarcode={handleUpdateBarcode}
+            onAddCatalogProduct={handleAddCatalogProduct}
+          />
+        )}
+
+        {activeTab === 'cart' && (
+          <LiveCartView
+            data={data}
+            onUpdateCart={handleUpdateCart}
+            onFinishCart={handleFinishCart}
+            onSaveBarcodeToProduct={handleUpdateBarcode}
           />
         )}
 
@@ -521,11 +618,15 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setShowImport(true)}
-            className="flex flex-col items-center justify-center min-h-[48px] text-[#16523A] cursor-pointer"
+            onClick={() => setActiveTab('cart')}
+            className={`flex flex-col items-center justify-center min-h-[48px] cursor-pointer ${
+              activeTab === 'cart' ? 'text-[#16523A]' : 'text-[#4E5B54]'
+            }`}
           >
-            <span className="h-9 w-9 rounded-full bg-[#16523A] text-white flex items-center justify-center">
-              <Camera className="w-4 h-4" />
+            <span className={`h-9 w-9 rounded-full flex items-center justify-center ${
+              activeTab === 'cart' ? 'bg-[#103F2C] text-white' : 'bg-[#16523A] text-white'
+            }`}>
+              <ScanBarcode className="w-4 h-4" />
             </span>
           </button>
           <button
@@ -554,6 +655,7 @@ export default function App() {
       {/* Modals */}
       {showImport && (
         <ImportNfceModal
+          stores={data.stores}
           existingAccessKeys={existingAccessKeys}
           onClose={() => setShowImport(false)}
           onConfirmImport={handleConfirmNfceImport}

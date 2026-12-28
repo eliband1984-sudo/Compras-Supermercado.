@@ -4,18 +4,21 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
-import { AppData, CATEGORY_MAP } from '../types';
+import { ArrowDownRight, ArrowUpRight, X } from 'lucide-react';
+import { AppData, CATEGORIES, CATEGORY_MAP, CategoryId } from '../types';
 import {
   formatMonthLabel,
   getAvailableMonths,
   getCategoryVariations,
   getItemVariations,
+  getProductPriceHistory,
   getStoreRankingByBasket,
   getStoreRankingByItem,
 } from '../lib/analytics';
@@ -25,11 +28,16 @@ interface CompareViewProps {
   data: AppData;
 }
 
+type SortKey = 'rise' | 'drop' | 'name';
+
 export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
   const [section, setSection] = useState<'variation' | 'ranking'>('variation');
   const [varScope, setVarScope] = useState<'item' | 'category'>('item');
   const [rankScope, setRankScope] = useState<'basket' | 'item'>('basket');
   const [basketMode, setBasketMode] = useState<'list' | 'common'>('list');
+  const [catFilter, setCatFilter] = useState<'all' | CategoryId>('all');
+  const [sortBy, setSortBy] = useState<SortKey>('rise');
+  const [drillProductId, setDrillProductId] = useState<string | null>(null);
 
   const months = useMemo(() => getAvailableMonths(data), [data]);
   const [selectedMonth, setSelectedMonth] = useState<string>(months[months.length - 1] || '');
@@ -40,7 +48,18 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
     ? selectedProductId
     : data.products[0]?.id || '';
 
-  const itemVars = useMemo(() => getItemVariations(data, activeMonth), [data, activeMonth]);
+  const rawItemVars = useMemo(() => getItemVariations(data, activeMonth), [data, activeMonth]);
+  const itemVars = useMemo(() => {
+    const filtered = rawItemVars.filter((r) =>
+      catFilter === 'all' ? true : r.product.category === catFilter,
+    );
+    if (sortBy === 'drop') return [...filtered].sort((a, b) => a.deltaPct - b.deltaPct);
+    if (sortBy === 'name') {
+      return [...filtered].sort((a, b) => a.product.canonicalName.localeCompare(b.product.canonicalName));
+    }
+    return [...filtered].sort((a, b) => b.deltaPct - a.deltaPct);
+  }, [rawItemVars, catFilter, sortBy]);
+
   const catVars = useMemo(() => getCategoryVariations(data, activeMonth), [data, activeMonth]);
   const basketRanking = useMemo(() => getStoreRankingByBasket(data, basketMode), [data, basketMode]);
   const itemRanking = useMemo(
@@ -48,20 +67,42 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
     [data, activeProductId],
   );
 
+  const drillProduct = useMemo(
+    () => (drillProductId ? data.products.find((p) => p.id === drillProductId) ?? null : null),
+    [data.products, drillProductId],
+  );
+  const drillHistory = useMemo(
+    () => (drillProductId ? getProductPriceHistory(data, drillProductId) : []),
+    [data, drillProductId],
+  );
+
   const variationChartData = useMemo(() => {
     if (varScope === 'item') {
-      return itemVars.slice(0, 8).map((r) => ({
-        name: r.product.canonicalName.length > 16 ? `${r.product.canonicalName.slice(0, 15)}…` : r.product.canonicalName,
+      return itemVars.slice(0, 10).map((r) => ({
+        productId: r.product.id,
+        name: r.product.canonicalName.length > 15 ? `${r.product.canonicalName.slice(0, 14)}…` : r.product.canonicalName,
         fullName: r.product.canonicalName,
         deltaPct: r.deltaPct,
       }));
     }
     return catVars.map((r) => ({
+      productId: '',
       name: r.categoryLabel,
       fullName: r.categoryLabel,
       deltaPct: r.avgPriceDeltaPct,
     }));
   }, [varScope, itemVars, catVars]);
+
+  const basketChartData = useMemo(
+    () =>
+      basketRanking.map((r) => ({
+        name: r.store.name,
+        total: r.totalEstimated,
+        matched: r.matchedCount,
+        totalItems: r.totalBasketCount,
+      })),
+    [basketRanking],
+  );
 
   return (
     <div className="space-y-6">
@@ -71,7 +112,7 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
             Variação e ranking de preços
           </h1>
           <p className="text-sm text-[#4E5B54] mt-1">
-            Todos os comparativos usam preços normalizados por kg, L ou unidade.
+            Clique em qualquer item ou barra para abrir a curva histórica de preços.
           </p>
         </div>
 
@@ -104,30 +145,59 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
       {section === 'variation' ? (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 bg-[#EFF2F0] rounded-lg">
-              <button
-                type="button"
-                onClick={() => setVarScope('item')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer min-h-[34px] ${
-                  varScope === 'item' ? 'bg-white text-[#18211C] shadow-xs' : 'text-[#4E5B54]'
-                }`}
-              >
-                Por item
-              </button>
-              <button
-                type="button"
-                onClick={() => setVarScope('category')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer min-h-[34px] ${
-                  varScope === 'category' ? 'bg-white text-[#18211C] shadow-xs' : 'text-[#4E5B54]'
-                }`}
-              >
-                Por categoria
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 p-1 bg-[#EFF2F0] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setVarScope('item')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer min-h-[34px] ${
+                    varScope === 'item' ? 'bg-white text-[#18211C] shadow-xs' : 'text-[#4E5B54]'
+                  }`}
+                >
+                  Por item
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVarScope('category')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer min-h-[34px] ${
+                    varScope === 'category' ? 'bg-white text-[#18211C] shadow-xs' : 'text-[#4E5B54]'
+                  }`}
+                >
+                  Por categoria
+                </button>
+              </div>
+
+              {varScope === 'item' && (
+                <>
+                  <select
+                    aria-label="Filtrar categoria"
+                    value={catFilter}
+                    onChange={(e) => setCatFilter(e.target.value as 'all' | CategoryId)}
+                    className="rounded-lg border border-[#E1E6E2] bg-white px-2.5 py-2 text-xs font-medium text-[#18211C] min-h-[36px]"
+                  >
+                    <option value="all">Todas categorias</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Ordenar por"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortKey)}
+                    className="rounded-lg border border-[#E1E6E2] bg-white px-2.5 py-2 text-xs font-medium text-[#18211C] min-h-[36px]"
+                  >
+                    <option value="rise">Maior alta</option>
+                    <option value="drop">Maior queda</option>
+                    <option value="name">Nome (A–Z)</option>
+                  </select>
+                </>
+              )}
             </div>
 
             {months.length >= 2 && (
               <div className="flex items-center gap-2 text-xs text-[#4E5B54]">
-                <label htmlFor="month-select">Mês de referência:</label>
+                <label htmlFor="month-select">Mês:</label>
                 <select
                   id="month-select"
                   value={activeMonth}
@@ -144,14 +214,88 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
             )}
           </div>
 
+          {/* Interactive Product Price History Drill-down */}
+          {drillProduct && drillHistory.length > 0 && (
+            <section className="rounded-2xl bg-white border border-[#16523A]/30 p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs text-[#4E5B54]">
+                    Histórico normalizado (R$/{drillProduct.baseUnit}) · {drillHistory.length} registros
+                  </p>
+                  <h2 className="text-base font-semibold text-[#18211C] mt-0.5">
+                    {drillProduct.canonicalName}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrillProductId(null)}
+                  aria-label="Fechar histórico"
+                  className="p-2 rounded-lg text-[#4E5B54] hover:bg-[#EFF2F0] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="mt-4 h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={drillHistory} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: '#4E5B54', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      tickFormatter={(v) => `R$ ${v}`}
+                      tick={{ fill: '#4E5B54', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={64}
+                      domain={['auto', 'auto']}
+                    />
+                    <Tooltip
+                      formatter={(value: unknown, _name: unknown, props: { payload?: { storeName?: string; rawDescription?: string } }) => [
+                        formatUnitPrice(Number(value), drillProduct.baseUnit),
+                        props.payload?.storeName || 'Mercado',
+                      ]}
+                      labelFormatter={(label, payload) => {
+                        const row = payload?.[0]?.payload as { date?: string } | undefined;
+                        return row?.date ? row.date.split('-').reverse().join('/') : String(label);
+                      }}
+                      contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="price"
+                      stroke="#16523A"
+                      strokeWidth={2.5}
+                      dot={{ r: 5, fill: '#16523A', strokeWidth: 2, stroke: '#FFFFFF' }}
+                      activeDot={{ r: 7, fill: '#16523A' }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          )}
+
           {variationChartData.length > 0 && (
             <section className="rounded-2xl bg-white border border-[#E1E6E2] p-6">
-              <h2 className="text-base font-semibold text-[#18211C]">
-                Variação percentual ({varScope === 'item' ? 'itens normalizados' : 'média por categoria'})
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[#18211C]">
+                  Variação percentual ({varScope === 'item' ? 'itens normalizados' : 'média por categoria'})
+                </h2>
+                {varScope === 'item' && (
+                  <span className="text-xs text-[#4E5B54]">Clique na barra para ver a curva</span>
+                )}
+              </div>
               <div className="mt-5 h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={variationChartData} margin={{ top: 8, right: 8, left: 0, bottom: 20 }}>
+                  <BarChart
+                    data={variationChartData}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 20 }}
+                    onClick={(state) => {
+                      const idx = typeof state?.activeTooltipIndex === 'number' ? state.activeTooltipIndex : -1;
+                      if (idx >= 0 && variationChartData[idx]?.productId) {
+                        setDrillProductId(variationChartData[idx].productId);
+                      }
+                    }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" vertical={false} />
                     <XAxis
                       dataKey="name"
@@ -171,14 +315,13 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
                     />
                     <Tooltip
                       formatter={(v: unknown) => [formatPercent(Number(v)), 'Variação']}
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid #E1E6E2',
-                        borderRadius: '12px',
-                        fontSize: '12px',
+                      labelFormatter={(_label, payload) => {
+                        const row = payload?.[0]?.payload as { fullName?: string } | undefined;
+                        return row?.fullName || '';
                       }}
+                      contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
                     />
-                    <Bar dataKey="deltaPct" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                    <Bar dataKey="deltaPct" radius={[6, 6, 0, 0]} maxBarSize={48} className="cursor-pointer">
                       {variationChartData.map((entry, idx) => (
                         <Cell
                           key={`cell-${idx}`}
@@ -200,7 +343,7 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
                   <table className="w-full text-left border-collapse text-xs sm:text-sm">
                     <thead>
                       <tr className="border-b border-[#E1E6E2] bg-[#FAFBFB] text-[11px] text-[#4E5B54] font-medium">
-                        <th className="px-5 py-3">Produto</th>
+                        <th className="px-5 py-3">Produto (clique para histórico)</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Mês anterior</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Mês atual</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Variação (R$)</th>
@@ -209,7 +352,13 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
                     </thead>
                     <tbody className="divide-y divide-[#E1E6E2]">
                       {itemVars.map((row) => (
-                        <tr key={row.product.id} className="hover:bg-[#FAFBFB]">
+                        <tr
+                          key={row.product.id}
+                          onClick={() => setDrillProductId(row.product.id)}
+                          className={`cursor-pointer transition-colors ${
+                            drillProductId === row.product.id ? 'bg-[#EAF2EE]/70' : 'hover:bg-[#FAFBFB]'
+                          }`}
+                        >
                           <td className="px-5 py-3">
                             <p className="font-medium text-[#18211C]">{row.product.canonicalName}</p>
                             <p className="text-[11px] text-[#4E5B54]">
@@ -249,7 +398,7 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
                 </div>
               ) : (
                 <div className="p-12 text-center text-sm text-[#4E5B54]">
-                  Registre compras em pelo menos dois meses diferentes para calcular a variação mês a mês.
+                  Nenhum item encontrado neste filtro ou sem compras em dois meses distintos.
                 </div>
               )
             ) : (
@@ -357,56 +506,85 @@ export const CompareView: React.FC<CompareViewProps> = ({ data }) => {
 
           {rankScope === 'basket' ? (
             basketRanking.length > 0 ? (
-              <div className="space-y-3">
-                {basketRanking.map((row, idx) => (
-                  <article
-                    key={row.store.id}
-                    className="rounded-2xl bg-white border border-[#E1E6E2] p-5"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs text-[#4E5B54]">
-                          {idx === 0 ? 'Melhor opção estimada' : `${idx + 1}º no ranking`}
-                          <span aria-hidden="true" className="mx-1.5">·</span>
-                          <span>
-                            {row.matchedCount} de {row.totalBasketCount} itens encontrados ({row.coveragePct}%)
-                          </span>
-                        </p>
-                        <h2 className="text-lg font-semibold text-[#18211C] mt-0.5">
-                          {row.store.name}
-                        </h2>
-                        {row.store.neighborhood && (
-                          <p className="text-xs text-[#4E5B54]">
-                            {row.store.neighborhood}
-                            {row.store.city ? `, ${row.store.city}` : ''}
-                          </p>
-                        )}
-                      </div>
-                      <div className="sm:text-right">
-                        <p className="font-mono tabular-nums text-2xl font-bold text-[#18211C]">
-                          {formatBRL(row.totalEstimated)}
-                        </p>
-                        <p
-                          className={`font-mono tabular-nums text-xs mt-0.5 ${
-                            idx === 0 ? 'text-[#15803D]' : 'text-[#4E5B54]'
-                          }`}
-                        >
-                          {idx === 0
-                            ? 'Menor total comparável'
-                            : row.diffFromBestBRL > 0
-                            ? `+${formatBRL(row.diffFromBestBRL)} vs. 1º`
-                            : `${formatBRL(row.diffFromBestBRL)} (cobertura parcial)`}
-                        </p>
-                      </div>
-                    </div>
+              <div className="space-y-5">
+                <section className="rounded-2xl bg-white border border-[#E1E6E2] p-6">
+                  <h2 className="text-base font-semibold text-[#18211C]">
+                    Comparativo visual da cesta por mercado
+                  </h2>
+                  <div className="mt-4 h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={basketChartData} layout="vertical" margin={{ top: 4, right: 20, left: 16, bottom: 4 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E1E6E2" horizontal={false} />
+                        <XAxis type="number" tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#4E5B54', fontSize: 11 }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={120} tick={{ fill: '#18211C', fontSize: 12 }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          formatter={(value: unknown, _n: unknown, props: { payload?: { matched?: number; totalItems?: number } }) => [
+                            `${formatBRL(Number(value))} (${props.payload?.matched}/${props.payload?.totalItems} itens)`,
+                            'Cesta estimada',
+                          ]}
+                          contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E1E6E2', borderRadius: '12px', fontSize: '12px' }}
+                        />
+                        <Bar dataKey="total" radius={[0, 8, 8, 0]} maxBarSize={36}>
+                          {basketChartData.map((entry, idx) => (
+                            <Cell key={entry.name} fill={idx === 0 ? '#16523A' : '#94B3A4'} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </section>
 
-                    {row.missingItems.length > 0 && (
-                      <p className="mt-3 pt-3 border-t border-[#E1E6E2] text-xs text-[#4E5B54]">
-                        Sem histórico recente neste mercado: {row.missingItems.join(', ')}
-                      </p>
-                    )}
-                  </article>
-                ))}
+                <div className="space-y-3">
+                  {basketRanking.map((row, idx) => (
+                    <article
+                      key={row.store.id}
+                      className="rounded-2xl bg-white border border-[#E1E6E2] p-5"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs text-[#4E5B54]">
+                            {idx === 0 ? 'Melhor opção estimada' : `${idx + 1}º no ranking`}
+                            <span aria-hidden="true" className="mx-1.5">·</span>
+                            <span>
+                              {row.matchedCount} de {row.totalBasketCount} itens encontrados ({row.coveragePct}%)
+                            </span>
+                          </p>
+                          <h2 className="text-lg font-semibold text-[#18211C] mt-0.5">
+                            {row.store.name}
+                          </h2>
+                          {row.store.neighborhood && (
+                            <p className="text-xs text-[#4E5B54]">
+                              {row.store.neighborhood}
+                              {row.store.city ? `, ${row.store.city}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <div className="sm:text-right">
+                          <p className="font-mono tabular-nums text-2xl font-bold text-[#18211C]">
+                            {formatBRL(row.totalEstimated)}
+                          </p>
+                          <p
+                            className={`font-mono tabular-nums text-xs mt-0.5 ${
+                              idx === 0 ? 'text-[#15803D]' : 'text-[#4E5B54]'
+                            }`}
+                          >
+                            {idx === 0
+                              ? 'Menor total comparável'
+                              : row.diffFromBestBRL > 0
+                              ? `+${formatBRL(row.diffFromBestBRL)} vs. 1º`
+                              : `${formatBRL(row.diffFromBestBRL)} (cobertura parcial)`}
+                          </p>
+                        </div>
+                      </div>
+
+                      {row.missingItems.length > 0 && (
+                        <p className="mt-3 pt-3 border-t border-[#E1E6E2] text-xs text-[#4E5B54]">
+                          Sem histórico recente neste mercado: {row.missingItems.join(', ')}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="rounded-2xl bg-white border border-[#E1E6E2] p-12 text-center text-sm text-[#4E5B54]">
